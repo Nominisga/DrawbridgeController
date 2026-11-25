@@ -61,11 +61,13 @@ int irRecieve() {
     int command = -1;
 
     if (IrReceiver.decodedIRData.protocol == NEC) {
+      Serial.println(IrReceiver.decodedIRData.command);
 
       // Ignore repeat frames
       if (!(IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT)) {
 
         command = IrReceiver.decodedIRData.command;
+        Serial.println(IrReceiver.decodedIRData.command);
 
         Serial.print("Received command: ");
         Serial.println(command);
