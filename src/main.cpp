@@ -19,6 +19,8 @@ unsigned long motorStartTime = 0; // Variable to track when the motor started ru
 
 unsigned long motorRunTime = 0;
 
+int currentDirection = 0; // 1 for open, 2 for close
+
 // put function declarations here:
 int irRecieve();
 
@@ -79,44 +81,66 @@ int irRecieve() {
 }
 
 void updateBridgeMotor(int command) {
+  // Ignore commands that aren't OPEN or CLOSE
+  if (command != openCommand && command != closeCommand) {
+    Serial.println("Unknown command");
+    return;
+  }
 
-  switch (command) {
-    case openCommand: // Open command
-      Serial.println("Opening bridge");
+  // If the motor is already moving in the opposite direction,
+  // reverse it for the amount of time it has already moved.
+  if (motorRunning && command != currentDirection) {
+    unsigned long elapsedTime = millis() - motorStartTime;
+
+    // Set the new direction
+    if (command == openCommand) {
       digitalWrite(AIN1, HIGH);
       digitalWrite(AIN2, LOW);
       digitalWrite(BIN1, HIGH);
       digitalWrite(BIN2, LOW);
-      analogWrite(PWMA, 255); // Full speed
-      analogWrite(PWMB, 255); // Full speed
-
-      motorRunTime = 2000; // Set the motor run time to 5 seconds for opening
-
-      motorStartTime = millis(); // Record the time when the motor started
-
-      motorRunning = true; // Set the motor running flag
-      break;
-
-    case closeCommand: // Close command
-      Serial.println("Closing bridge");
+      Serial.println("Reversing bridge direction to open");
+    } else {
       digitalWrite(AIN1, LOW);
       digitalWrite(AIN2, HIGH);
       digitalWrite(BIN1, LOW);
       digitalWrite(BIN2, HIGH);
-      analogWrite(PWMA, 255); // Full speed
-      analogWrite(PWMB, 255); // Full speed
+      Serial.println("Reversing bridge direction to close");
+    }
 
-      motorRunTime = 1800; // Set the motor run time to 5 seconds for closing
-
-      motorStartTime = millis(); // Record the time when the motor started
-
-      motorRunning = true; // Set the motor running flag
-      break;
-
-    default:
-      Serial.println("Unknown command");
-      break;
+    currentDirection = command;
+    motorStartTime = millis();
+    motorRunTime = elapsedTime;
+    return;
   }
+
+  // If already moving in the requested direction, leave it alone.
+  if (motorRunning) {
+    return;
+  }
+
+  // If stopped, begin a full movement in the requested direction.
+  if (command == openCommand) {
+    Serial.println("Opening bridge");
+    digitalWrite(AIN1, HIGH);
+    digitalWrite(AIN2, LOW);
+    digitalWrite(BIN1, HIGH);
+    digitalWrite(BIN2, LOW);
+    motorRunTime = 2000;
+  } else {
+    Serial.println("Closing bridge");
+    digitalWrite(AIN1, LOW);
+    digitalWrite(AIN2, HIGH);
+    digitalWrite(BIN1, LOW);
+    digitalWrite(BIN2, HIGH);
+    motorRunTime = 1800;
+  }
+
+  analogWrite(PWMA, 255);
+  analogWrite(PWMB, 255);
+
+  currentDirection = command;
+  motorStartTime = millis();
+  motorRunning = true;
 }
 
 void checkMotorTimer() {
