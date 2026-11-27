@@ -7,9 +7,11 @@ const int STBY = 4; // STBY pin for the motor driver
 const int PWMA = 5; // PWMA pin for the motor driver
 const int AIN1 = 6; // AIN1 pin for the motor driver
 const int AIN2 = 7; // AIN2 pin for the motor driver
-const int PWMB = 8; // PWMB pin for the motor driver
+const int PWMB = 10; // PWMB pin for the motor driver
 const int BIN1 = 9; // BIN1 pin for the motor driver
-const int BIN2 = 10; // BIN2 pin for the motor driver
+const int BIN2 = 12; // BIN2 pin for the motor driver
+
+const int motorSpeed = 220; // Speed of the motor (0-255)
 
 const int openCommand = 1; // Command to open the bridge
 const int closeCommand = 2; // Command to close the bridge
@@ -56,36 +58,30 @@ void loop() {
 
 // put function definitions here:
 int irRecieve() {
-  if (IrReceiver.decode()) {
-
-    int command = -1;
-
-    if (IrReceiver.decodedIRData.protocol == NEC) {
-      Serial.println(IrReceiver.decodedIRData.command);
-
-      // Ignore repeat frames
-      if (!(IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT)) {
-
-        command = IrReceiver.decodedIRData.command;
-        Serial.println(IrReceiver.decodedIRData.command);
-
-        Serial.print("Received command: ");
-        Serial.println(command);
-      }
-    }
-
-    IrReceiver.resume();
-
-    return command;
+  if (!IrReceiver.decode()) {
+    return -1;
   }
 
-  return -1;
+  int command = IrReceiver.decodedIRData.command;
+  auto protocol = IrReceiver.decodedIRData.protocol;
+  auto flags = IrReceiver.decodedIRData.flags;
+
+  IrReceiver.resume();
+
+  Serial.print("Protocol: ");
+  Serial.print(IrReceiver.getProtocolString());
+  Serial.print(" | Command: ");
+  Serial.print(command);
+  Serial.print(" | Flags: ");
+  Serial.println(flags);
+
+  return command;
 }
 
 void updateBridgeMotor(int command) {
   // Ignore commands that aren't OPEN or CLOSE
   if (command != openCommand && command != closeCommand) {
-    Serial.println("Unknown command");
+    Serial.println(F("Unknown command"));
     return;
   }
 
@@ -100,13 +96,13 @@ void updateBridgeMotor(int command) {
       digitalWrite(AIN2, LOW);
       digitalWrite(BIN1, HIGH);
       digitalWrite(BIN2, LOW);
-      Serial.println("Reversing bridge direction to open");
+      Serial.println(F("Reversing bridge direction to open"));
     } else {
       digitalWrite(AIN1, LOW);
       digitalWrite(AIN2, HIGH);
       digitalWrite(BIN1, LOW);
       digitalWrite(BIN2, HIGH);
-      Serial.println("Reversing bridge direction to close");
+      Serial.println(F("Reversing bridge direction to close"));
     }
 
     currentDirection = command;
@@ -122,23 +118,23 @@ void updateBridgeMotor(int command) {
 
   // If stopped, begin a full movement in the requested direction.
   if (command == openCommand) {
-    Serial.println("Opening bridge");
+    Serial.println(F("Opening bridge"));
     digitalWrite(AIN1, HIGH);
     digitalWrite(AIN2, LOW);
     digitalWrite(BIN1, HIGH);
     digitalWrite(BIN2, LOW);
-    motorRunTime = 2000;
+    motorRunTime = 1750;
   } else {
-    Serial.println("Closing bridge");
+    Serial.println(F("Closing bridge"));
     digitalWrite(AIN1, LOW);
     digitalWrite(AIN2, HIGH);
     digitalWrite(BIN1, LOW);
     digitalWrite(BIN2, HIGH);
-    motorRunTime = 1800;
+    motorRunTime = 1750;
   }
 
-  analogWrite(PWMA, 255);
-  analogWrite(PWMB, 255);
+  analogWrite(PWMA, motorSpeed);
+  analogWrite(PWMB, motorSpeed);
 
   currentDirection = command;
   motorStartTime = millis();
@@ -160,4 +156,5 @@ void checkMotorTimer() {
     }
   }
 }
+
 
