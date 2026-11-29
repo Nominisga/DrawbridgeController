@@ -1,5 +1,8 @@
 #include <Arduino.h>
 #include <IRremote.hpp>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 
 const int receiverPin = 2;
 
@@ -11,10 +14,23 @@ const int PWMB = 10; // PWMB pin for the motor driver
 const int BIN1 = 9; // BIN1 pin for the motor driver
 const int BIN2 = 12; // BIN2 pin for the motor driver
 
+const int ledRed = 3;
+const int ledGreen = 8;
+const int ledBlue = 11;
+
+const int buzzerPin = 13; // Buzzer pin
+
 const int motorSpeed = 220; // Speed of the motor (0-255)
 
 const int openCommand = 1; // Command to open the bridge
 const int closeCommand = 2; // Command to close the bridge
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
+bool oledReady = false; // Flag to indicate if the OLED display is ready
 
 bool motorRunning = false;
 unsigned long motorStartTime = 0; // Variable to track when the motor started running
@@ -28,7 +44,13 @@ int irRecieve();
 
 void updateBridgeMotor(int command);
 
-void checkMotorTimer();
+bool checkMotorTimer();
+
+void oledDisplayStatus();
+
+void updateLED();
+
+void updateBuzzer();
 
 void setup() {
   IrReceiver.begin(receiverPin);
@@ -41,19 +63,50 @@ void setup() {
   pinMode(BIN1, OUTPUT);
   pinMode(BIN2, OUTPUT);
 
+  pinMode(ledRed, OUTPUT);
+  pinMode(ledGreen, OUTPUT);
+  pinMode(ledBlue, OUTPUT);
+
+  pinMode(buzzerPin, OUTPUT);
+  noTone(buzzerPin);
+
   digitalWrite(STBY, HIGH);
 
   Serial.begin(9600);
+  Wire.begin();
+
+  // Initialize the OLED display
+  oledReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+
+  if (!oledReady) {
+    Serial.println(F("SSD1306 initialization failed"));
+  } else {
+    display.setRotation(1);
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(0, 0);
+    display.println(F("Drawbridge Controller"));
+    display.display();
+  }
 }
 
 void loop() {
+  bool motorStopped = checkMotorTimer();
+
   int command = irRecieve();
 
   if (command != -1) {
     updateBridgeMotor(command);
   }
 
-  checkMotorTimer();
+  updateLED();
+
+  updateBuzzer();
+
+  if (oledReady && (command != -1 ||  motorStopped)) {
+    oledDisplayStatus();
+  }
 }
 
 // put function definitions here:
@@ -68,12 +121,11 @@ int irRecieve() {
 
   IrReceiver.resume();
 
-  Serial.print("Protocol: ");
-  Serial.print(IrReceiver.getProtocolString());
-  Serial.print(" | Command: ");
-  Serial.print(command);
-  Serial.print(" | Flags: ");
-  Serial.println(flags);
+  if (protocol != NEC ||
+      (flags & IRDATA_FLAGS_IS_REPEAT) ||
+      (command != openCommand && command != closeCommand)) {
+    return -1;
+  }
 
   return command;
 }
@@ -107,7 +159,7 @@ void updateBridgeMotor(int command) {
 
     currentDirection = command;
     motorStartTime = millis();
-    motorRunTime = elapsedTime;
+    motorRunTime = min(elapsedTime, 1750); // Limit the run time to 1750 ms
     return;
   }
 
@@ -141,7 +193,7 @@ void updateBridgeMotor(int command) {
   motorRunning = true;
 }
 
-void checkMotorTimer() {
+bool checkMotorTimer() {
 
   if (motorRunning) {
 
@@ -153,8 +205,104 @@ void checkMotorTimer() {
       analogWrite(PWMB, 0);
       motorRunning = false;
       Serial.println("Motors stopped");
+      return true; // Indicate that the motor has stopped
     }
+  }
+  return false;
+}
+
+void oledDisplayStatus() {
+  display.clearDisplay();
+  display.setCursor(0, 0);
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+
+  // Display the bridge mode
+  //display.print("Mode: ");
+  //if (bridgeMode == MANUAL) {
+  //  display.println("MANUAL");
+  //} else {
+  //  display.println("AUTOMATIC");
+  //}
+
+  // Display the bridge state
+  display.print(F("Bridge: "));
+  if (motorRunning && currentDirection == openCommand) {
+     display.println(F("OPENING"));
+  } else if (motorRunning && currentDirection == closeCommand) {
+      display.println(F("CLOSING"));
+  } else if (!motorRunning && currentDirection == openCommand) {
+      display.println(F("OPEN"));
+  } else if (!motorRunning && currentDirection == closeCommand) {
+      display.println(F("CLOSED"));
+  } else {
+      display.println(F("STOPPED"));
+  }
+  // Update the OLED display
+  display.display();
+}
+
+void updateLED() {
+
+  digitalWrite(ledRed, LOW);
+  digitalWrite(ledGreen, LOW);
+  digitalWrite(ledBlue, LOW);
+  
+  if (motorRunning && currentDirection == openCommand) {
+    // Bridge is opening (flashingred)
+    static unsigned long lastBlinkTime = 0;
+    static bool ledState = false;
+
+    if (millis() - lastBlinkTime >= 500) { // Toggle every 500 ms
+      ledState = !ledState;
+      lastBlinkTime = millis();
+    }
+
+    digitalWrite(ledRed, ledState ? HIGH : LOW);
+
+  } else if (motorRunning && currentDirection == closeCommand) {
+    // Bridge is closing (yellow)
+    digitalWrite(ledRed, HIGH);
+    digitalWrite(ledGreen, HIGH);
+
+  } else if (!motorRunning && currentDirection == openCommand) {
+    // Bridge is open (red)
+    digitalWrite(ledRed, HIGH);
+    digitalWrite(ledGreen, LOW);
+    digitalWrite(ledBlue, LOW);
+  } else if (!motorRunning && currentDirection == closeCommand) {
+    // Bridge is closed (green)
+    digitalWrite(ledRed, LOW);
+    digitalWrite(ledGreen, HIGH);
+    digitalWrite(ledBlue, LOW);
+  } else {
+    // Bridge is stopped or in an unknown state (blue)
+    digitalWrite(ledRed, LOW);
+    digitalWrite(ledGreen, LOW);
+    digitalWrite(ledBlue, HIGH); // Blue for stopped/unknown state
   }
 }
 
+void updateBuzzer() {
+  static unsigned long lastBuzzerToggleTime = 0;
+  static bool buzzerOn = false;
 
+  const unsigned long buzzerInterval = 500; // Buzzer toggle interval in milliseconds
+  // tone(buzzerPin, 2000); // Start the buzzer at 1kHz frequency
+  if (motorRunning) {
+    if (millis() - lastBuzzerToggleTime >= buzzerInterval) {
+      buzzerOn = !buzzerOn;
+      lastBuzzerToggleTime = millis();
+
+      if (buzzerOn) {
+        tone(buzzerPin, 2000); // Turn on the buzzer
+      } else {
+        noTone(buzzerPin); // Turn off the buzzer
+      }
+    }
+  } else {
+    noTone(buzzerPin);
+    buzzerOn = false;
+    lastBuzzerToggleTime = millis(); // Reset the timer when the motor stops
+  }
+}
