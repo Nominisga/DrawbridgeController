@@ -204,7 +204,7 @@ bool checkMotorTimer() {
       analogWrite(PWMA, 0);
       analogWrite(PWMB, 0);
       motorRunning = false;
-      Serial.println("Motors stopped");
+      Serial.println(F("Motors stopped"));
       return true; // Indicate that the motor has stopped
     }
   }
